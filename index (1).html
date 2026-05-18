@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sonic Pixel 100 Stages</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body {
+            background: #000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            color: white;
+        }
+        #gameContainer {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        canvas {
+            background: #2259ec;
+            border: 4px solid #fff;
+            box-shadow: 0 0 30px rgba(0,0,0,0.8);
+            max-width: 100%;
+            max-height: 65vh;
+            image-rendering: pixelated;
+        }
+        /* Telas de Menu superpostas ao Canvas */
+        .screen {
+            position: absolute;
+            top: 4px;
+            left: 4px;
+            width: 472px;
+            height: 292px;
+            background: linear-gradient(135deg, #001cbe 0%, #000 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            text-align: center;
+            padding: 20px;
+        }
+        .screen h1 {
+            font-size: 28px;
+            color: #f1c40f;
+            text-shadow: 3px 3px #d35400;
+            margin-bottom: 15px;
+        }
+        .menu-btn {
+            background: #e74c3c;
+            border: 3px solid #fff;
+            color: white;
+            padding: 10px 20px;
+            font-weight: bold;
+            font-size: 14px;
+            cursor: pointer;
+            margin: 8px;
+            border-radius: 8px;
+            box-shadow: 0 4px #c0392b;
+        }
+        .menu-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px #c0392b;
+        }
+        .stage-select {
+            margin-top: 10px;
+            background: #34495e;
+            color: white;
+            border: 2px solid white;
+            padding: 5px;
+            font-family: monospace;
+        }
+        /* Controles Mobile */
+        #controls {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 540px;
+            padding: 10px 20px;
+            margin-top: 5px;
+        }
+        .d-pad {
+            display: grid;
+            grid-template-columns: repeat(3, 55px);
+            grid-template-rows: repeat(2, 55px);
+            gap: 5px;
+        }
+        .btn {
+            background: rgba(255, 255, 255, 0.25);
+            border: 3px solid #fff;
+            color: white;
+            font-weight: bold;
+            font-size: 18px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: manipulation;
+        }
+        .btn:active { background: rgba(255, 255, 255, 0.6); }
+        #btn-left { grid-column: 1; grid-row: 2; }
+        #btn-down { grid-column: 2; grid-row: 2; }
+        #btn-right { grid-column: 3; grid-row: 2; }
+        
+        .action-buttons {
+            display: flex;
+            align-items: center;
+        }
+        #btn-jump {
+            background: #ff3b30;
+            width: 75px;
+            height: 75px;
+            border-radius: 50%;
+            font-size: 22px;
+            box-shadow: 0 4px 0 #b30000;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="gameContainer">
+        <!-- Canvas do Jogo -->
+        <canvas id="gameCanvas" width="480" height="300"></canvas>
+        
+        <!-- Menu Principal HTML sobreposto para melhor compatibilidade mobile -->
+        <div id="mainMenu" class="screen">
+            <h1>SONIC 100 STAGES</h1>
+            <p style="color: #5cb3ff; font-size: 11px; margin-bottom: 10px;">PRODUZIDO EM PIXEL ART PROCEDURAL</p>
+            <button class="menu-btn" onclick="startGame(1)">JOGAR DO INÍCIO</button>
+            <div>
+                <label for="stagePicker" style="font-size: 12px;">SELECIONAR FASE (1-100):</label><br>
+                <select id="stagePicker" class="stage-select">
+                    <!-- Gerado via JS para ter as 100 opções -->
+                </select>
+                <button class="menu-btn" style="padding: 5px 10px; font-size:12px;" onclick="launchSelectedStage()">IR</button>
+            </div>
+        </div>
+
+        <div id="gameOverMenu" class="screen" style="display: none; background: rgba(0,0,0,0.9);">
+            <h1 style="color: #ff2d55; text-shadow: 2px 2px #000;">GAME OVER</h1>
+            <button class="menu-btn" onclick="backToMenu()">VOLTAR AO MENU</button>
+        </div>
+        
+        <!-- Controles Virtuais -->
+        <div id="controls">
+            <div class="d-pad">
+                <button class="btn" id="btn-left">◀</button>
+                <button class="btn" id="btn-down">▼</button>
+                <button class="btn" id="btn-right">▶</button>
+            </div>
+            <div class="action-buttons">
+                <button class="btn" id="btn-jump">A</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // FÍSICA GERAL
+        const GRAVITY = 0.55;
+        const WALK_SPEED = 4.6;
+        const JUMP_FORCE = -11.5;
+        
+        let gameState = "MENU"; // MENU, PLAYING, GAMEOVER
+        let currentLevel = 1;
+        let scoreRings = 0;
+        let gameTime = 0;
+        let timeInterval = null;
+
+        const keys = { left: false, right: false, down: false, up: false };
+
+        // SONIC OBJECT
+        const player = {
+            x: 60, y: 120, width: 26, height: 42,
+            vx: 0, vy: 0,
+            grounded: false, facingLeft: false,
+            isSpinning: false, hasShield: false,
+            spinDashCharge: 0, isSpinDashing: false,
+            animFrame: 0, animTimer: 0, invulnFrames: 0
+        };
+
+        // AMBIENTES VISUAIS
+        const visualThemes = [
+            { name: "GREEN HILL ZONE", sky: "#2259ec", ground: "#00d800", dirt: "#cc6600", darkDirt: "#994c00" },
+            { name: "MARBLE ZONE", sky: "#381818", ground: "#9e5a23", dirt: "#5e3211", darkDirt: "#331a08" },
+            { name: "SCRAP BRAIN ZONE", sky: "#111622", ground: "#636e72", dirt: "#2d3436", darkDirt: "#1c2224" }
+        ];
+
+        let platforms = []; let hazards = []; let rings = []; let enemies = []; let itemBoxes = []; let projectiles = [];
+        let endSign = { x: 2800, y: 190, w: 32, h: 50 };
+
+        // Preencher o seletor de fases com 100 opções
+        const picker = document.getElementById("stagePicker");
+        for(let i=1; i<=100; i++) {
+            let opt = document.createElement("option");
+            opt.value = i; opt.innerText = "Fase " + i;
+            picker.appendChild(opt);
+        }
+
+        // FUNÇÃO DE GERADOR MATEMÁTICO PROCEDURAL (CRIA AS 100 FASES DINAMICAMENTE)
+        function generateProceduralLevel(stageNum) {
+            player.x = 60; player.y = 100; player.vx = 0; player.vy = 0;
+            player.isSpinning = false; player.isSpinDashing = false; player.spinDashCharge = 0;
+            projectiles = [];
+            
+            platforms = []; hazards = []; rings = []; enemies = []; itemBoxes = [];
+
+            // Define o tema com base no número da fase
+            let themeIndex = (stageNum - 1) % visualThemes.length;
+            let theme = visualThemes[themeIndex];
+
+            // Chão inicial seguro
+            platforms.push({ x: 0, y: 240, w: 400, h: 60 });
+
+            let currentX = 400;
+            // Quanto maior a fase, mais longo é o mapa (fase 100 é muito maior que a 1)
+            let mapLength = 2000 + (stageNum * 30); 
+            endSign.x = mapLength - 150;
+
+            // Pseudo-randomizador controlado pelo número da fase (Seed)
+            function stageRandom(seedModifier) {
+                let x = Math.sin(stageNum + seedModifier) * 10000;
+                return x - Math.floor(x);
+            }
+
+            // Construção do mapa em blocos sequenciais estruturados
+            while(currentX < mapLength) {
+                let r = stageRandom(currentX);
+                let blockWidth = 150 + Math.floor(r * 250);
+                let gap = 70 + Math.floor(r * 60);
+                let heightChange = Math.floor((r - 0.5) * 60);
+                let nextY = Math.max(160, Math.min(260, 240 + heightChange));
+
+                // Adiciona plataforma principal do bloco
+                platforms.push({ x: currentX + gap, y: nextY, w: blockWidth, h: 300 - nextY });
+
+                // Adiciona plataformas flutuantes suspensas
+                if (r > 0.4) {
+                    platforms.push({ x: currentX + gap + (blockWidth/4), y: nextY - 60, w: blockWidth / 2, h: 15 });
+                }
+
+                // Coloca perigos dependendo do tema do mundo
+                if (themeIndex === 1 && r < 0.3) { // Mundo de Lava
+                    hazards.push({ type: 'lava', x: currentX, y: 260, w: gap, h: 40 });
+                } else if (themeIndex === 2 && r < 0.35) { // Mundo Industrial Espinhos
+                    hazards.push({ type: 'spikes', x: currentX + gap + 20, y: nextY - 18, w: 48, h: 18 });
+                }
+
+                // Geração de Inimigos distribuídos no bloco
+                if (r > 0.5) {
+                    let enemyType = themeIndex === 0 ? 'motobug' : (themeIndex === 1 ? 'caterkiller' : 'ballhog');
+                    if (enemyType === 'ballhog') {
+                        enemies.push({ type: 'ballhog', x: currentX + gap + (blockWidth/2), y: nextY - 35, w: 24, h: 35, shootTimer: Math.floor(r*40) });
+                    } else {
+                        enemies.push({ 
+                            type: enemyType, 
+                            x: currentX + gap + 20, y: nextY - 24, w: 32, h: 24, 
+                            vx: -1 - (stageNum * 0.02), // Inimigos ficam mais rápidos nas fases avançadas
+                            startX: currentX + gap, endX: currentX + gap + blockWidth - 10 
+                        });
+                    }
+                }
+
+                // Geração de Anéis
+                if (r > 0.2) {
+                    rings.push({ x: currentX + gap + 30, y: nextY - 30, active: true });
+                    rings.push({ x: currentX + gap + 60, y: nextY - 30, active: true });
+                }
+
+                // Geração Esporádica de Monitores
+                if (r > 0.85) {
+                    itemBoxes.push({ x: currentX + gap + (blockWidth/2) - 13, y: nextY - 26, w: 26, h: 26, broken: false, type: r > 0.93 ? 'shield' : 'ring' });
+                }
+
+                currentX += blockWidth + gap;
+            }
+
+            // Garante uma plataforma segura debaixo da placa de saída
+            platforms.push({ x: endSign.x - 50, y: 240, w: 300, h: 60 });
+            endSign.y = 190;
+        }
+
+        // CONTROLE DE MENUS DO JOGO
+        function startGame(stage) {
+            currentLevel = stage;
+            scoreRings = 0;
+            gameTime = 0;
+            gameState = "PLAYING";
+            document.getElementById("mainMenu").style.display = "none";
+            document.getElementById("gameOverMenu").style.display = "none";
+            
+            generateProceduralLevel(currentLevel);
+            
+            if(timeInterval) clearInterval(timeInterval);
+            timeInterval = setInterval(() => { if(gameState === "PLAYING") gameTime++; }, 1000);
+        }
+
+        function launchSelectedStage() {
+            let stage = parseInt(document.getElementById("stagePicker").value);
+            startGame(stage);
+        }
+
+        function backToMenu() {
+            gameState = "MENU";
+            document.getElementById("mainMenu").style.display = "flex";
+            document.getElementById("gameOverMenu").style.display = "none";
+        }
+
+        function triggerGameOver() {
+            gameState = "GAMEOVER";
+            document.getElementById("gameOverMenu").style.display = "flex";
+        }
+
+        // SISTEMA DE ENTRADA TECLADO
+        window.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowLeft") keys.left = true;
+            if (e.key === "ArrowRight") keys.right = true;
+            if (e.key === "ArrowDown") keys.down = true;
+            if (e.key === "ArrowUp" || e.key === " ") {
+                if (!keys.up) handleJumpPress();
+                keys.up = true;
+            }
+        });
+        window.addEventListener("keyup", (e) => {
+            if (e.key === "ArrowLeft") keys.left = false;
+            if (e.key === "ArrowRight") keys.right = false;
+            if (e.key === "ArrowDown") keys.down = false;
+            if (e.key === "ArrowUp" || e.key === " ") keys.up = false;
+        });
+
+        // CONTROLES MOBILE
+        setupMobileButton("btn-left", "left");
+        setupMobileButton("btn-right", "right");
+        setupMobileButton("btn-down", "down");
+        document.getElementById("btn-jump").addEventListener("touchstart", (e) => { e.preventDefault(); handleJumpPress(); keys.up = true; });
+        document.getElementById("btn-jump").addEventListener("touchend", (e) => { e.preventDefault(); keys[keyName] = false; });
+
+        function setupMobileButton(id, keyName) {
+            const btn = document.getElementById(id);
+            btn.addEventListener("touchstart", (e) => { e.preventDefault(); keys[keyName] = true; });
+            btn.addEventListener("touchend", (e) => { e.preventDefault(); keys[keyName] = false; });
+        }
+
+        function handleJumpPress() {
+            if (gameState !== "PLAYING") return;
+            if (player.grounded) {
+                if (keys.down) {
+                    player.isSpinDashing = true;
+                    player.spinDashCharge = Math.min(player.spinDashCharge + 4.5, 13);
+                } else {
+                    player.vy = JUMP_FORCE; player.grounded = false; player.isSpinning = true;
+                }
+            }
+        }
+
+        function takeDamage() {
+            if (player.invulnFrames === 0) {
+                if (player.hasShield) {
+                    player.hasShield = false; player.invulnFrames = 60;
+                } else if (scoreRings > 0) {
+                    scoreRings = 0; player.invulnFrames = 60;
+                    player.vy = -5.5; player.vx = player.facingLeft ? 3.5 : -3.5;
+                } else {
+                    triggerGameOver();
+                }
+            }
+        }
+
+        // LAÇO DE ATUALIZAÇÃO DA FÍSICA E LÓGICA DO JOGO
+        function update() {
+            if (gameState !== "PLAYING") return;
+
+            if (player.invulnFrames > 0) player.invulnFrames--;
+
+            if (player.isSpinDashing && !keys.down) {
+                player.vx = player.facingLeft ? -player.spinDashCharge : player.spinDashCharge;
+                player.isSpinning = true; player.isSpinDashing = false; player.spinDashCharge = 0;
+            }
+            if (player.spinDashCharge > 0 && !keys.up) player.spinDashCharge -= 0.12;
+
+            if (!player.isSpinDashing) {
+                if (keys.left) {
+                    player.vx = -WALK_SPEED; player.facingLeft = true;
+                } else if (keys.right) {
+                    player.vx = WALK_SPEED; player.facingLeft = false;
+                } else {
+                    player.vx *= player.grounded ? 0.84 : 0.96;
+                    if (Math.abs(player.vx) < 0.15) player.vx = 0;
+                }
+            }
+
+            player.vy += GRAVITY; player.x += player.vx; player.y += player.vy;
+            if (player.x < 0) player.x = 0;
+
+            player.grounded = false;
+            for (let plat of platforms) {
+                if (player.x + player.width > plat.x && player.x < plat.x + plat.w &&
+                    player.y + player.height > plat.y && player.y + player.height - player.vy <= plat.y) {
+                    player.y = plat.y - player.height; player.vy = 0; player.grounded = true;
+                    if (Math.abs(player.vx) === 0) player.isSpinning = false;
+                }
+            }
+
+            hazards.forEach(hz => {
+                if (player.x + player.width > hz.x && player.x < hz.x + hz.w && player.y + player.height > hz.y && player.y < hz.y + hz.h) {
+                    takeDamage();
+                }
+            });
+
+            enemies.forEach(enemy => {
+                if (enemy.type === 'motobug' || enemy.type === 'caterkiller') {
+                    enemy.x += enemy.vx;
+                    if (enemy.x < enemy.startX || enemy.x > enemy.endX) enemy.vx *= -1;
+                } else if (enemy.type === 'ballhog') {
+                    enemy.shootTimer++;
+                    if (enemy.shootTimer > 85) {
+                        projectiles.push({ x: enemy.x + 4, y: enemy.y, vx: -2.2, vy: -5.5 });
+                        enemy.shootTimer = 0;
+                    }
+                }
+
+                if (player.x + player.width > enemy.x && player.x < enemy.x + enemy.w && player.y + player.height > enemy.y && player.y < enemy.y + enemy.h) {
+                    if (player.isSpinning || player.vy > 0) {
+                        enemies = enemies.filter(e => e !== enemy); player.vy = -6;
+                    } else {
+                        takeDamage();
+                    }
+                }
+            });
+
+            projectiles.forEach(p => {
+                p.vy += 0.28; p.x += p.vx; p.y += p.vy;
+                if (player.x + player.width > p.x && player.x < p.x + 10 && player.y + player.height > p.y && player.y < p.y + 10) {
+                    takeDamage();
+                }
+            });
+
+            itemBoxes.forEach(box => {
+                if (!box.broken && player.x + player.width > box.x && player.x < box.x + box.w && player.y + player.height > box.y && player.y < box.y + box.h) {
+                    if (player.vy > 0 || player.isSpinning) {
+                        box.broken = true; player.vy = -4.5;
+                        if (box.type === 'shield') player.hasShield = true;
+                        if (box.type === 'ring') scoreRings += 10;
+                    }
+                }
+            });
+
+            rings.forEach(ring => {
+                if (ring.active && player.x + player.width > ring.x && player.x < ring.x + 16 && player.y + player.height > ring.y && player.y < ring.y + 16) {
+                    ring.active = false; scoreRings++;
+                }
+            });
+
+            if (player.y > canvas.height) {
+                triggerGameOver();
+            }
+
+            // Cruzar a Placa Final - Avança para a próxima das 100 fases
+            if (player.x + player.width > endSign.x && player.x < endSign.x + endSign.w) {
+                if (currentLevel < 100) {
+                    currentLevel++;
+                    generateProceduralLevel(currentLevel);
+                } else {
+                    alert("INCREDÍVEL! Você dominou todas as 100 fases do Sonic!");
+                    backToMenu();
+                }
+            }
+
+            if (player.vx !== 0 && player.grounded) {
+                player.animTimer += Math.abs(player.vx) * 0.16;
+                if (player.animTimer > 2) {
+                    player.animFrame = (player.animFrame + 1) % 4; player.animTimer = 0;
+                }
+            }
+        }
+
+        // SISTEMA DE DESENHO DO SONIC (REPRODUÇÃO DE PIXELS)
+        function drawSonic(ctx, x, y, facingLeft, isSpinning, isSpinDashing) {
+            ctx.save(); ctx.translate(x + 13, y + 21);
+            if (facingLeft) ctx.scale(-1, 1);
+
+            if (isSpinning || isSpinDashing) {
+                let r = isSpinDashing ? (Date.now() % 360) : (Date.now() * 0.05);
+                ctx.rotate(r);
+                ctx.fillStyle = "#003be2"; ctx.fillRect(-14, -14, 28, 28);
+                ctx.fillStyle = "#5cb3ff"; ctx.fillRect(-8, -8, 16, 16);
+                ctx.fillStyle = "#ffffff"; ctx.fillRect(-4, -13, 8, 3);
+                ctx.fillStyle = "#d63031"; ctx.fillRect(6, 6, 6, 6);
+            } else {
+                ctx.fillStyle = "#003be2"; ctx.fillRect(-11, -19, 21, 19); 
+                ctx.fillRect(-16, -15, 6, 5); ctx.fillRect(-15, -9, 5, 5); ctx.fillRect(-6, -22, 4, 4);   
+                
+                ctx.fillStyle = "#f3ca9d"; ctx.fillRect(2, -12, 9, 11); 
+                ctx.fillStyle = "#fff"; ctx.fillRect(-1, -19, 8, 8);  
+                ctx.fillStyle = "#000"; ctx.fillRect(3, -17, 2, 5);   
+                ctx.fillStyle = "#f3ca9d"; ctx.fillRect(-2, -21, 3, 3); 
+
+                ctx.fillStyle = "#003be2"; ctx.fillRect(-8, 0, 16, 17);
+                ctx.fillStyle = "#f3ca9d"; ctx.fillRect(-3, 2, 8, 11);  
+                ctx.fillStyle = "#fff"; ctx.fillRect(6, 4, 5, 5); ctx.fillRect(-10, 4, 4, 5);  
+
+                ctx.fillStyle = "#fff"; ctx.fillRect(-6, 17, 4, 2); ctx.fillRect(2, 17, 4, 2); 
+                ctx.fillStyle = "#d63031"; ctx.fillRect(-8, 19, 6, 5); ctx.fillRect(2, 19, 6, 5);
+                ctx.fillStyle = "#fff"; ctx.fillRect(-8, 20, 6, 1.5); ctx.fillRect(2, 20, 6, 1.5);
+            }
+            ctx.restore();
+        }
+
+        // DESENHAR TELA COMPLETA (CENÁRIO PROCEDURAL + HUD)
+        function draw() {
+            let themeIndex = (currentLevel - 1) % visualThemes.length;
+            let lvl = visualThemes[themeIndex];
+            
+            ctx.fillStyle = lvl.sky; ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (gameState === "MENU") return;
+
+            let camX = player.x - canvas.width / 2 + player.width / 2;
+            if (camX < 0) camX = 0;
+            if (camX > endSign.x + 150 - canvas.width) camX = endSign.x + 150 - canvas.width;
+
+            ctx.save(); ctx.translate(-camX, 0);
+
+            // Nuvens distantes Parallax
+            ctx.fillStyle = "rgba(255,255,255,0.05)";
+            for(let i=0; i<15; i++) ctx.fillRect(i*380 + camX*0.2, 40, 140, 25);
+
+            // Desenhar chão quadriculado adaptativo
+            platforms.forEach(plat => {
+                ctx.fillStyle = lvl.ground; ctx.fillRect(plat.x, plat.y, plat.w, 8);
+                ctx.fillStyle = lvl.dirt; ctx.fillRect(plat.x, plat.y + 8, plat.w, plat.h - 8);
+                ctx.fillStyle = lvl.darkDirt;
+                for (let px = plat.x; px < plat.x + plat.w; px += 16) {
+                    for (let py = plat.y + 8; py < plat.y + plat.h; py += 16) {
+                        if ((px + py) % 32 === 0) ctx.fillRect(px, py, 8, 8);
+                    }
+                }
+            });
+
+            // Perigos Ambientais
+            hazards.forEach(hz => {
+                if (hz.type === 'lava') {
+                    ctx.fillStyle = "#ff3f00"; ctx.fillRect(hz.x, hz.y, hz.w, hz.h);
+                    ctx.fillStyle = "#ffaa00"; ctx.fillRect(hz.x, hz.y, hz.w, 4);
+                } else if (hz.type === 'spikes') {
+                    ctx.fillStyle = "#7f8c8d";
+                    for(let sx = hz.x; sx < hz.x + hz.w; sx += 8) {
+                        ctx.beginPath(); ctx.moveTo(sx, hz.y + hz.h); ctx.lineTo(sx + 4, hz.y); ctx.lineTo(sx + 8, hz.y + hz.h); ctx.fill();
+                    }
+                }
+            });
+
+            // Anéis e Itens
+            rings.forEach(ring => {
+                if (ring.active) {
+                    ctx.fillStyle = "#f1c40f"; ctx.fillRect(ring.x + 3, ring.y, 10, 16); ctx.fillRect(ring.x, ring.y + 3, 16, 10);
+                }
+            });
+
+            projectiles.forEach(p => { ctx.fillStyle = "#ae1fcc"; ctx.fillRect(p.x, p.y, 10, 10); });
+
+            itemBoxes.forEach(box => {
+                if (!box.broken) {
+                    ctx.fillStyle = "#bdc3c7"; ctx.fillRect(box.x, box.y, box.w, box.h);
+                    ctx.fillStyle = "#000"; ctx.fillRect(box.x+3, box.y+3, box.w-6, box.h-8);
+                    ctx.fillStyle = box.type === 'shield' ? '#00d2d3' : '#f1c40f'; ctx.fillRect(box.x + 9, box.y + 7, 8, 6);
+                } else { ctx.fillStyle = "#333"; ctx.fillRect(box.x, box.y + 16, box.w, 10); }
+            });
+
+            // Inimigos da Fase
+            enemies.forEach(enemy => {
+                if (enemy.type === 'motobug') {
+                    ctx.fillStyle = "#e74c3c"; ctx.fillRect(enemy.x, enemy.y, enemy.w, enemy.h);
+                    ctx.fillStyle = "#f1c40f"; ctx.fillRect(enemy.x + 6, enemy.y + 4, 6, 6);
+                } else if (enemy.type === 'caterkiller') {
+                    ctx.fillStyle = "#ff9f43"; ctx.fillRect(enemy.x, enemy.y + 4, 12, 16); ctx.fillRect(enemy.x + 14, enemy.y, 12, 20);
+                } else if (enemy.type === 'ballhog') {
+                    ctx.fillStyle = "#ae1fcc"; ctx.fillRect(enemy.x, enemy.y, enemy.w, enemy.h);
+                }
+            });
+
+            // Placa de Saída
+            ctx.fillStyle = "#95a5a6"; ctx.fillRect(endSign.x + 14, endSign.y + 20, 4, 30);
+            ctx.fillStyle = "#f39c12"; ctx.fillRect(endSign.x, endSign.y, endSign.w, 20);
+
+            if (player.invulnFrames % 4 < 2) {
+                drawSonic(ctx, player.x, player.y, player.facingLeft, player.isSpinning, player.isSpinDashing);
+            }
+
+            if (player.hasShield) {
+                ctx.strokeStyle = "rgba(0, 210, 243, 0.7)"; ctx.lineWidth = 3; ctx.beginPath();
+                ctx.arc(player.x + player.width/2, player.y + player.height/2, 24, 0, Math.PI * 2); ctx.stroke();
+            }
+
+            ctx.restore();
+
+            // HUD
+            ctx.fillStyle = "#f1c40f"; ctx.font = "bold 13px 'Courier New'";
+            ctx.fillText(`STAGE ${currentLevel}`, 15, 20);
+            let mins = Math.floor(gameTime / 60); let secs = gameTime % 60;
+            ctx.fillText(`TIME:  ${mins}:${secs < 10 ? '0' + secs : secs}`, 15, 35);
+            ctx.fillStyle = scoreRings === 0 ? "#ff2d55" : "#ffffff";
+            ctx.fillText(`RINGS: ${scoreRings}`, 15, 50);
+
+            ctx.fillStyle = "#ffffff"; ctx.font = "bold 11px 'Courier New'";
+            ctx.fillText(lvl.name, canvas.width / 2 - ctx.measureText(lvl.name).width / 2, 20);
+        }
+
+        function mainLoop() {
+            update(); draw(); requestAnimationFrame(mainLoop);
+        }
+        mainLoop();
+    </script>
+</body>
+</html>
